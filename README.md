@@ -1,25 +1,24 @@
-# Wiki Fast Terraria (1.4.4.9)
+# Wiki Fast Terraria v2.0 (1.4.6.2)
 
 🔗 **Acesse online:** https://terraria-fast-wiki.vercel.app
 
-Mini wiki rápida, visual e interativa de **Terraria** focada na progressão de cada classe (**Warrior**, **Mage**, **Ranged** e **Summoner**) por etapa de boss.
+Mini wiki rápida, visual e didática de **Terraria** atualizada para **1.4.6.2** (com notas de compatibilidade 1.4.4.9–1.4.6.2).
 
-## Recursos
+## As 7 Abas
 
-- **Visualização em Grade Geral e Foco por Classe**
-- **8 etapas de progressão** (ou modo **5 Etapas (Print)**) do Pré-Boss ao Moon Lord, cobrindo Pré-Maligno, Pré-Skeletron e Pós-Plantera / Pré-Golem & Cultista
-- **Filtro de dificuldade**: Clássico (5 slots), Expert (6 slots) e Master (7 slots), sinalizando itens exclusivos de Expert
-- **Busca instantânea** (`/` ou `Ctrl+K`) por nome em português, inglês, boss ou receita
-- **Checklist de itens coletados** salvo automaticamente no navegador (`localStorage`)
-- **Detalhes de cada item**: receita/drop, dica rápida e link direto para a [terraria.wiki.gg](https://terraria.wiki.gg/)
-- **Guia de Poções, Estações de Arena & Reforjas**
-- **176 sprites PNG locais** em `assets/sprites/` — carrega instantaneamente e funciona **100% offline**
+1. **📋 Grade Geral** — visão panorâmica rápida de **18 etapas** (3 Chefes Mecânicos separados + Opcionais + Endgame) × 4 classes, com nome em **Inglês em destaque** e português abaixo, taxas de drop e filtro de bioma (**Corrupção / Carmesim**).
+2. **🎯 Guia da Classe** — transforma a página toda na identidade da classe escolhida (**Warrior, Mage, Ranged ou Summoner**), exibe **cards 100% expandidos (zero cliques!)** com receita, atalho fácil, dano base, **DPS arma pura vs. build completa**, **taxas de drop**, e **Simulador Interativo** (`Menacing` / `Warding` / `Lucky` + Poções & Ichor) recalculando DPS, Defesa e **TTK** em tempo real + botão **Copiar Build**.
+3. **💀 Bosses & Estratégias** — enciclopédia dos 18 chefes com HP oficial (**Clássico / Expert / Master**), defesa por fase, imunidades reais (apenas *Destroyer* e *Lunatic Cultist* são imunes a Ichor!), ordem de abate, táticas seguras, arena e drops.
+4. **🧭 Progressão & Checklist** — roadmap cronológico em **6 atos** salvo automaticamente no navegador (`localStorage`).
+5. **✨ Guia do Shimmer** — como achar o bioma Aether, os **8 upgrades permanentes**, passo a passo de **Reforja Grátis via descraft**, e todos os ciclos/trocas (incluindo novidades **1.4.5+** e upgrades **Pós-Moon Lord**).
+6. **🧪 Poções, Arena & Reforjas** — blueprint de arena, estações que duram até morrer no 1.4.4+, tabela completa de reforjas e poções/comidas organizadas por uso.
+7. **🗺️ Eventos, NPCs & Mecânicas** — comparativo **Fácil vs Meta**, guia de **7 eventos-chave** com taxas de drop, **Goblin Tinkerer 25% OFF**, **Dryad no Cemitério**, rede de **Pylons** e novidades **1.4.4–1.4.6.2**.
 
 ## Como usar
 
-1. **Online (Vercel):** acesse [terraria-fast-wiki.vercel.app](https://terraria-fast-wiki.vercel.app) — atualizado automaticamente a cada push na branch `main`.
-2. **Localmente (offline):** basta abrir o arquivo `index.html` diretamente no navegador (sem instalação ou servidor).
+- **Online (Vercel):** [terraria-fast-wiki.vercel.app](https://terraria-fast-wiki.vercel.app) (auto-deploy a cada push na `main`).
+- **Localmente (offline):** abra `index.html` diretamente no navegador — todos os sprites estão salvos localmente em `assets/sprites/`.
 
-## Créditos
+## Fontes
 
-Sprites e referências oficiais de [terraria.wiki.gg](https://terraria.wiki.gg/).
+Stats, taxas de drop, receitas e sprites verificados em [terraria.wiki.gg](https://terraria.wiki.gg/) e benchmarks da comunidade (`r/Terraria`, `forums.terraria.org`).
