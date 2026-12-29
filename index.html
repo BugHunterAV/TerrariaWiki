@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wiki Fast Terraria — Guia Rápido de Classes e Bosses</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="brand-icon">
+            <img class="pixel-img" src="assets/sprites/Terra_Blade.png" alt="Terra Blade">
+          </div>
+          <div>
+            <h1>WIKI FAST TERRARIA <span class="badge-ver">1.4.4.9</span></h1>
+            <p class="brand-sub">Guia rápido de classes, armaduras, armas e acessórios por etapa de boss</p>
+          </div>
+        </div>
+        <div class="brand-actions">
+          <span class="slot-info-pill" id="slot-info-pill">6 slots</span>
+          <span class="progress-pill" id="progress-pill">0 / 0 coletados</span>
+          <button type="button" class="btn" id="btn-buffs">🧪 Poções &amp; Reforjas</button>
+          <button type="button" class="btn btn-ghost" id="btn-improvements">✨ Melhorias vs. Print</button>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="segmented" role="group" aria-label="Visualização">
+          <button type="button" data-view="matrix">Grade Geral</button>
+          <button type="button" data-view="focus">Foco por Classe</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Dificuldade">
+          <button type="button" data-difficulty="classic">Clássico</button>
+          <button type="button" data-difficulty="expert">Expert</button>
+          <button type="button" data-difficulty="master">Master</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Etapas">
+          <button type="button" data-scope="all">8 Etapas</button>
+          <button type="button" data-scope="print">5 Etapas (Print)</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Densidade">
+          <button type="button" data-density="compact">Compacto</button>
+          <button type="button" data-density="detailed">Detalhado</button>
+        </div>
+
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input type="search" id="search-input" placeholder="Buscar item, boss ou receita… (/)" autocomplete="off">
+          <button type="button" class="search-clear" id="search-clear" aria-label="Limpar busca">×</button>
+        </div>
+
+        <button type="button" class="btn" id="btn-checklist" title="Ativar clique rápido para marcar itens coletados">☐ Checklist</button>
+        <button type="button" class="btn btn-danger-soft" id="btn-reset-owned" title="Limpar itens marcados">↺</button>
+      </div>
+
+      <nav class="jump-bar" id="jump-bar" aria-label="Ir para etapa"></nav>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="status-banner" id="status-banner"></div>
+    <section id="app-view"></section>
+  </main>
+
+  <footer class="footer">
+    Sprites locais (funciona offline!) · Links oficiais de <a href="https://terraria.wiki.gg/" target="_blank" rel="noopener noreferrer">terraria.wiki.gg</a> ·
+    Progresso do checklist salvo localmente no seu navegador · Funciona abrindo direto via <code>index.html</code>.
+  </footer>
+
+  <!-- Modal: Detalhe do Item -->
+  <div class="modal-backdrop" id="item-modal" role="dialog" aria-modal="true" aria-label="Detalhes do item">
+    <div class="modal">
+      <button type="button" class="modal-close" data-close-modal aria-label="Fechar">×</button>
+      <div id="item-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Poções, Estações & Reforjas -->
+  <div class="modal-backdrop" id="buffs-modal" role="dialog" aria-modal="true" aria-label="Poções, estações e reforjas">
+    <div class="modal modal-wide">
+      <button type="button" class="modal-close" data-close-modal aria-label="Fechar">×</button>
+      <div id="buffs-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Melhorias vs Print -->
+  <div class="modal-backdrop" id="improvements-modal" role="dialog" aria-modal="true" aria-label="Melhorias em relação ao print">
+    <div class="modal">
+      <button type="button" class="modal-close" data-close-modal aria-label="Fechar">×</button>
+      <div id="improvements-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
