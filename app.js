@@ -154,13 +154,7 @@
     img.replaceWith(span);
   }, true);
 
-  function syncHeaderHeight() {
-    const topbar = $("#topbar");
-    if (!topbar) return;
-    document.documentElement.style.setProperty("--header-height", Math.round(topbar.getBoundingClientRect().height) + "px");
-  }
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncHeaderHeight).observe($("#topbar"));
-  window.addEventListener("resize", syncHeaderHeight);
+  // Topbar scrolls naturally with the page (position: static)
 
   // Biome check
   function isOppositeBiome(item) {
@@ -410,19 +404,17 @@
 
   function renderJumpBar(stages) {
     if (!stages.length) return "";
-    let html = `<div class="jump-bar">`;
-    let hasPre = false, addedDiv = false;
-    for (const st of stages) {
-      if (st.phase === "Pre-Hardmode" && !hasPre) { html += `<span class="jump-tag">Pré-HM:</span>`; hasPre = true; }
-      if (st.phase === "Hardmode" && !addedDiv) {
-        if (hasPre) html += `<span class="jump-divider"></span>`;
-        html += `<span class="jump-tag">Hardmode:</span>`; addedDiv = true;
-      }
-      const c = `${st.phase === "Pre-Hardmode" ? "pre" : "hard"}${st.optional ? " opt" : ""}`;
-      html += `<button type="button" class="jump-pill ${c}" data-jump="${esc(st.id)}">${esc(st.shortTitle)}</button>`;
-    }
-    html += `</div>`;
-    return html;
+    const pre = stages.filter((s) => s.phase === "Pre-Hardmode");
+    const hard = stages.filter((s) => s.phase === "Hardmode");
+    const groupHtml = (label, list) => {
+      if (!list.length) return "";
+      const pills = list.map((st) => {
+        const c = `${st.phase === "Pre-Hardmode" ? "pre" : "hard"}${st.optional ? " opt" : ""}`;
+        return `<button type="button" class="jump-pill ${c}" data-jump="${esc(st.id)}">${esc(st.shortTitle)}</button>`;
+      }).join("");
+      return `<div class="jump-group"><span class="jump-tag">${label}</span>${pills}</div>`;
+    };
+    return `<div class="jump-bar">${groupHtml("Pré-HM:", pre)}${groupHtml("Hardmode:", hard)}</div>`;
   }
 
   function renderGlobalSearchExtras(q) {
@@ -469,7 +461,7 @@
       const cells = DATA.CLASSES.map((c) => {
         const b = st.builds[c.id];
         return `
-          <td class="build-cell" style="box-shadow: inset 0 2px 0 ${c.color}33;">
+          <td class="build-cell" data-class-name="${esc(c.name)}" style="--cls-color:${c.color};box-shadow: inset 0 2px 0 ${c.color}33;">
             <div class="build-group"><div class="group-label">Armadura</div><div class="chips-list">${b.armor.map((id) => renderChip(id, q, directMatch)).join("")}</div></div>
             <div class="build-group"><div class="group-label">Armas</div><div class="chips-list">${b.weapons.map((id) => renderChip(id, q, directMatch)).join("")}</div></div>
             <div class="build-group"><div class="group-label">Acessórios</div><div class="chips-list">${b.accessories.map((id) => renderChip(id, q, directMatch)).join("")}</div></div>
@@ -1030,8 +1022,6 @@
     else if (state.tab === "shimmer") view.innerHTML = renderShimmerTab(q);
     else if (state.tab === "potions") view.innerHTML = renderPotionsTab(q);
     else if (state.tab === "events") view.innerHTML = renderEventsTab(q);
-
-    syncHeaderHeight();
   }
 
   // ===== EVENTS =====
