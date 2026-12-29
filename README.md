@@ -1,5 +1,7 @@
 # Wiki Fast Terraria (1.4.4.9)
 
+🔗 **Acesse online:** https://terraria-fast-wiki.vercel.app
+
 Mini wiki rápida, visual e interativa de **Terraria** focada na progressão de cada classe (**Warrior**, **Mage**, **Ranged** e **Summoner**) por etapa de boss.
 
 ## Recursos
@@ -15,8 +17,8 @@ Mini wiki rápida, visual e interativa de **Terraria** focada na progressão de 
 
 ## Como usar
 
-1. **Localmente:** basta abrir o arquivo `index.html` diretamente no navegador (sem instalação ou servidor).
-2. **Online (GitHub Pages):** ative o GitHub Pages nas configurações do repositório apontando para a branch `main` (pasta `/` raiz).
+1. **Online (Vercel):** acesse [terraria-fast-wiki.vercel.app](https://terraria-fast-wiki.vercel.app) — atualizado automaticamente a cada push na branch `main`.
+2. **Localmente (offline):** basta abrir o arquivo `index.html` diretamente no navegador (sem instalação ou servidor).
 
 ## Créditos
 
