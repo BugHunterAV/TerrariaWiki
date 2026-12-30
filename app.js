@@ -174,6 +174,51 @@
     return DATA.STAGES;
   }
 
+  // ===== BOSS DROPS HELPERS =====
+  function getStageDropGroups(stageId) {
+    return (DATA.BOSS_DROPS && DATA.BOSS_DROPS[stageId]?.groups) || [];
+  }
+
+  function getAllStageDrops(stageId) {
+    return getStageDropGroups(stageId).flatMap((g) => g.drops.map((d) => ({ ...d, _groupBiome: g.biome, _bossName: g.bossName })));
+  }
+
+  function resolveDiffVal(val, diff) {
+    if (val && typeof val === "object") {
+      return val[diff] ?? val.expert ?? val.classic ?? "";
+    }
+    return String(val ?? "");
+  }
+
+  function dropMatches(drop, q) {
+    if (!q || !drop) return false;
+    const hay = norm([drop.name, drop.namePt, drop.type, drop.note].join(" "));
+    return hay.includes(q);
+  }
+
+  function isDropModeInactive(drop) {
+    if (!drop) return false;
+    if (drop.mode === "expert" && state.difficulty === "classic") return true;
+    if (drop.mode === "master" && state.difficulty !== "master") return true;
+    return false;
+  }
+
+  function isDropBiomeOpposite(drop, groupBiome) {
+    const b = (drop && drop.biome) || groupBiome;
+    if (!b || state.biome === "both") return false;
+    return b !== state.biome;
+  }
+
+  function findDrop(stageId, dropId) {
+    const stage = DATA.STAGES.find((s) => s.id === stageId);
+    if (!stage) return null;
+    for (const group of getStageDropGroups(stageId)) {
+      const drop = group.drops.find((d) => d.id === dropId);
+      if (drop) return { stage, group, drop };
+    }
+    return null;
+  }
+
   function stageMatches(stage, q) {
     if (!q) return true;
     const text = norm([
@@ -184,6 +229,7 @@
     ].join(" "));
     if (text.includes(q)) return true;
     if (stage.mountId && itemMatches(DATA.ITEMS[stage.mountId], q)) return true;
+    if (getAllStageDrops(stage.id).some((d) => dropMatches(d, q))) return true;
     for (const c of DATA.CLASSES) {
       const b = stage.builds[c.id];
       if ([...b.armor, ...b.weapons, ...b.accessories].some((id) => itemMatches(DATA.ITEMS[id], q))) return true;
@@ -417,18 +463,180 @@
     return `<div class="jump-bar">${groupHtml("Pré-HM:", pre)}${groupHtml("Hardmode:", hard)}</div>`;
   }
 
+  const DROP_KIND_LABELS = {
+    guaranteed: "Garantidos",
+    loot: "Armas & Equipamentos",
+    expert: "Expert+ (Treasure Bag)",
+    master: "Master Mode",
+    vanity: "Vaidade, Pets & Troféus"
+  };
+  const DROP_KIND_ORDER = ["guaranteed", "loot", "expert", "master", "vanity"];
+
+  function renderDropBadges(d) {
+    const out = [];
+    if (d.mode === "expert") out.push(`<span class="tag-badge tag-exp">EXP</span>`);
+    else if (d.mode === "master") out.push(`<span class="tag-badge tag-master">MST</span>`);
+    else if (d.mode === "daytime") out.push(`<span class="tag-badge tag-day">DIA</span>`);
+    if (d.v145) out.push(`<span class="tag-badge tag-v145">1.4.5+</span>`);
+    return out.join("");
+  }
+
+  function renderDropButtonAttrs(stageId, d, fromModal) {
+    const modalAttr = fromModal ? ` data-from-modal="${esc(fromModal)}"` : "";
+    if (d.itemId && DATA.ITEMS[d.itemId]) {
+      return `data-item-id="${esc(d.itemId)}"${modalAttr}`;
+    }
+    return `data-drop-stage="${esc(stageId)}" data-drop-id="${esc(d.id)}"${modalAttr}`;
+  }
+
+  function renderBossDropsDrawer(stage, q, variant) {
+    const groups = getStageDropGroups(stage.id);
+    if (!groups.length) return "";
+    const allDrops = groups.flatMap((g) => g.drops);
+    const totalCount = allDrops.length;
+    const hasSearchMatch = Boolean(q && allDrops.some((d) => dropMatches(d, q)));
+    const isMatrix = variant === "matrix";
+    const fromModal = variant === "modal" ? "#strategy-modal" : null;
+
+    if (isMatrix) {
+      const groupsHtml = groups.map((g) => {
+        const gBiomeOpp = isDropBiomeOpposite(null, g.biome);
+        const subHeader = groups.length > 1
+          ? `<div class="drops-group-head${gBiomeOpp ? " biome-dimmed" : ""}">${g.biome === "corruption" ? "🟣" : g.biome === "crimson" ? "🔴" : "💀"} ${esc(g.bossName)}</div>`
+          : "";
+        const notes = (g.poolNotes || []).length
+          ? `<div class="drops-pool-notes">${g.poolNotes.map((n) => `<span class="drops-pool-note">${esc(n)}</span>`).join("")}</div>`
+          : "";
+        const rows = g.drops.map((d) => {
+          const isMatch = Boolean(q && dropMatches(d, q));
+          const isMuted = isDropModeInactive(d);
+          const oppBiome = isDropBiomeOpposite(d, g.biome);
+          const rate = resolveDiffVal(d.rate, state.difficulty);
+          const qty = resolveDiffVal(d.qty, state.difficulty);
+          const qtyText = qty && qty !== "1" ? ` ×${qty}` : "";
+          const cls = ["drop-row"];
+          if (isMatch) cls.push("is-match");
+          if (isMuted) cls.push("drop-mode-muted");
+          if (oppBiome) cls.push("biome-dimmed");
+          return `
+            <button type="button" class="${cls.join(" ")}" ${renderDropButtonAttrs(stage.id, d, null)} title="${esc(d.name)} — ${esc(d.namePt)} (${esc(rate)}${esc(qtyText)})">
+              ${sprite(d.sprite, d.name, 20)}
+              <span class="drop-row-info">
+                <span class="drop-row-name">${esc(d.name)}</span>
+                <span class="drop-row-meta">
+                  <span class="drop-rate-txt">${esc(rate)}${esc(qtyText)}</span>
+                  ${renderDropBadges(d)}
+                </span>
+              </span>
+            </button>`;
+        }).join("");
+        return `${subHeader}${notes}<div class="boss-drops-rows">${rows}</div>`;
+      }).join("");
+
+      return `
+        <details class="boss-drops-drawer"${hasSearchMatch ? " open" : ""}>
+          <summary class="boss-drops-summary">
+            <span>🎁 Drops (${totalCount})</span>
+            <span class="drops-chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="boss-drops-compact-list">${groupsHtml}</div>
+        </details>`;
+    }
+
+    // Expanded view for Guia da Classe, Bosses tab, and Strategy Modal
+    const groupsHtml = groups.map((g) => {
+      const gBiomeOpp = isDropBiomeOpposite(null, g.biome);
+      const subHeader = groups.length > 1
+        ? `<div class="drops-group-head drops-group-head-lg${gBiomeOpp ? " biome-dimmed" : ""}">${g.biome === "corruption" ? "🟣" : g.biome === "crimson" ? "🔴" : "💀"} ${esc(g.bossName)}</div>`
+        : "";
+      const notes = (g.poolNotes || []).length
+        ? `<div class="drops-pool-notes">${g.poolNotes.map((n) => `<span class="drops-pool-note">ℹ️ ${esc(n)}</span>`).join("")}</div>`
+        : "";
+
+      const sections = DROP_KIND_ORDER.map((kind) => {
+        const list = g.drops.filter((d) => d.kind === kind);
+        if (!list.length) return "";
+        const cards = list.map((d) => {
+          const isMatch = Boolean(q && dropMatches(d, q));
+          const isMuted = isDropModeInactive(d);
+          const oppBiome = isDropBiomeOpposite(d, g.biome);
+          const rate = resolveDiffVal(d.rate, state.difficulty);
+          const qty = resolveDiffVal(d.qty, state.difficulty);
+          const qtyText = qty && qty !== "1" ? ` ×${qty}` : "";
+          const cls = ["drop-card"];
+          if (isMatch) cls.push("is-match");
+          if (isMuted) cls.push("drop-mode-muted");
+          if (oppBiome) cls.push("biome-dimmed");
+          return `
+            <button type="button" class="${cls.join(" ")}" ${renderDropButtonAttrs(stage.id, d, fromModal)} title="${esc(d.name)} — ${esc(d.namePt)}">
+              <span class="drop-card-sprite">${sprite(d.sprite, d.name, 28)}</span>
+              <span class="drop-card-body">
+                <span class="drop-card-name">${esc(d.name)}</span>
+                <span class="drop-card-pt">${esc(d.namePt)}</span>
+                <span class="drop-card-badges">
+                  <span class="tag-badge tag-drop">${esc(rate)}${esc(qtyText)}</span>
+                  <span class="tag-badge tag-src">${esc(d.type)}</span>
+                  ${renderDropBadges(d)}
+                </span>
+              </span>
+            </button>`;
+        }).join("");
+        return `<div class="drops-kind-block"><h5 class="drops-kind-title">${esc(DROP_KIND_LABELS[kind])}</h5><div class="drops-grid">${cards}</div></div>`;
+      }).join("");
+
+      return `<div class="drops-boss-group">${subHeader}${notes}${sections}</div>`;
+    }).join("");
+
+    return `
+      <details class="inline-drops"${hasSearchMatch ? " open" : ""}>
+        <summary>
+          <span>🎁 Todos os Drops — ${esc(stage.shortTitle)} (${totalCount} itens)</span>
+          <span class="drops-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="inline-drops-body">${groupsHtml}</div>
+      </details>`;
+  }
+
   function renderGlobalSearchExtras(q) {
     const box = $("#global-search-bar");
     if (!q) { box.innerHTML = ""; return; }
     const hits = Object.keys(DATA.ITEMS).filter((id) => itemMatches(DATA.ITEMS[id], q));
-    if (state.tab === "matrix" || state.tab === "class") {
-      const nonStage = hits.filter((id) => ["potion", "station", "shimmer", "utility"].includes(DATA.ITEMS[id].category));
+    const dropHits = [];
+    const seenDrops = new Set();
+    for (const st of DATA.STAGES) {
+      if (st.id === "post-moonlord") continue;
+      for (const d of getAllStageDrops(st.id)) {
+        if (d.itemId && DATA.ITEMS[d.itemId]) continue;
+        const key = d.name.toLowerCase();
+        if (seenDrops.has(key)) continue;
+        if (dropMatches(d, q)) {
+          seenDrops.add(key);
+          dropHits.push({ stage: st, drop: d });
+        }
+      }
+    }
+
+    if (state.tab === "matrix" || state.tab === "class" || state.tab === "bosses") {
+      const nonStage = (state.tab === "matrix" || state.tab === "class")
+        ? hits.filter((id) => ["potion", "station", "shimmer", "utility"].includes(DATA.ITEMS[id].category))
+        : [];
       if (!nonStage.length) { box.innerHTML = ""; return; }
       box.innerHTML = `<div class="global-search-box"><h3>Resultados em Poções, Estações &amp; Shimmer (${nonStage.length})</h3><div class="chips-list">${nonStage.map((id) => renderChip(id, q, true)).join("")}</div></div>`;
       return;
     }
-    if (!hits.length) { box.innerHTML = ""; return; }
-    box.innerHTML = `<div class="global-search-box"><h3>Itens encontrados em toda a Wiki (${Math.min(hits.length, 18)}${hits.length > 18 ? "+" : ""})</h3><div class="chips-list">${hits.slice(0, 18).map((id) => renderChip(id, q, true)).join("")}</div></div>`;
+
+    if (!hits.length && !dropHits.length) { box.innerHTML = ""; return; }
+    const itemChips = hits.slice(0, 18).map((id) => renderChip(id, q, true)).join("");
+    const dropChips = dropHits.slice(0, 12).map(({ stage, drop }) => `
+      <button type="button" class="item-chip is-match" data-drop-stage="${esc(stage.id)}" data-drop-id="${esc(drop.id)}" title="${esc(drop.name)} (${esc(stage.shortTitle)})">
+        ${sprite(drop.sprite, drop.name, 26)}
+        <span class="chip-text">
+          <span class="chip-name">${esc(drop.name)}</span>
+          <span class="chip-meta">Drop · ${esc(stage.shortTitle)}</span>
+        </span>
+      </button>`).join("");
+    const total = hits.length + dropHits.length;
+    box.innerHTML = `<div class="global-search-box"><h3>Itens &amp; Drops encontrados em toda a Wiki (${Math.min(total, 30)}${total > 30 ? "+" : ""})</h3><div class="chips-list">${itemChips}${dropChips}</div></div>`;
   }
 
   // ===== TAB 1: MATRIX VIEW =====
@@ -487,6 +695,7 @@
               ${mountBtn}
             </div>
             <div class="arena-tip">${rich(st.arenaTip)}</div>
+            ${renderBossDropsDrawer(st, q, "matrix")}
           </td>
           ${cells}
         </tr>`;
@@ -599,6 +808,7 @@
                 <div class="strat-box"><h5>Fácil vs Meta</h5><p>${rich(st.strategy.easyVsMeta)}</p></div>
               </div>
             </details>
+            ${renderBossDropsDrawer(st, q, "class")}
           </div>
         </article>`;
     }).join("");
@@ -652,6 +862,7 @@
           <div class="group-label" style="margin-top:2px;">Principais Drops</div>
           <div class="chips-list">${st.keyDrops.map((id) => renderChip(id, q, true)).join("")}</div>
         </div>
+        ${renderBossDropsDrawer(st, q, "bosses")}
       </div>`).join("");
 
     return hero + `<div class="cards-grid-2">${cards}</div>`;
@@ -905,6 +1116,72 @@
     openModal("#item-modal");
   }
 
+  function openDropModal(stageId, dropId, fromModal) {
+    const found = findDrop(stageId, dropId);
+    if (!found) return;
+    const { stage, group, drop } = found;
+    currentModalItemId = null;
+    lastOpenerModal = fromModal || null;
+
+    const rClassic = resolveDiffVal(drop.rate, "classic");
+    const rExpert = resolveDiffVal(drop.rate, "expert");
+    const rMaster = resolveDiffVal(drop.rate, "master");
+    const qClassic = resolveDiffVal(drop.qty, "classic");
+    const qExpert = resolveDiffVal(drop.qty, "expert");
+    const qMaster = resolveDiffVal(drop.qty, "master");
+
+    const modeCell = (label, modeKey, rate, qty) => {
+      const unavailable = (drop.mode === "expert" && modeKey === "classic") || (drop.mode === "master" && modeKey !== "master");
+      const qtyLine = qty && qty !== "1" ? ` ×${qty}` : "";
+      const active = state.difficulty === modeKey ? " is-active" : "";
+      return `
+        <div class="drop-rate-box${active}${unavailable ? " is-na" : ""}">
+          <small>${label}</small>
+          <strong>${unavailable ? "—" : esc(rate) + esc(qtyLine)}</strong>
+          <span>${unavailable ? (drop.mode === "expert" ? "Só Expert+" : "Só Master") : (drop.mode === "daytime" ? "Somente de DIA" : "Disponível")}</span>
+        </div>`;
+    };
+
+    $("#item-modal-body").innerHTML = `
+      <div class="item-modal-head">
+        <div class="item-modal-sprite">${sprite(drop.sprite, drop.name, 48)}</div>
+        <div>
+          <h3 id="item-modal-title">${esc(drop.name)}</h3>
+          <div class="item-modal-pt">${esc(drop.namePt)}</div>
+          <div class="exp-badges">
+            <span class="tag-badge tag-src">${esc(drop.type)}</span>
+            <span class="tag-badge tag-drop">Drop · ${esc(group.bossName)}</span>
+            ${renderDropBadges(drop)}
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-section">
+        <h4>📊 Taxas por Dificuldade</h4>
+        <div class="drop-rates-3col">
+          ${modeCell("Clássico", "classic", rClassic, qClassic)}
+          ${modeCell("Expert", "expert", rExpert, qExpert)}
+          ${modeCell("Master", "master", rMaster, qMaster)}
+        </div>
+      </div>
+
+      ${drop.note ? `<div class="modal-section"><h4>Detalhes &amp; Uso</h4><p>${rich(drop.note)}</p></div>` : ""}
+      ${drop.biome ? `<div class="modal-section shortcut-box"><h4>🌍 Exclusivo de Bioma</h4><p>Disponível apenas em mundos de <strong>${drop.biome === "corruption" ? "Corrupção" : "Carmesim"}</strong>.</p></div>` : ""}
+
+      <div class="modal-actions">
+        ${lastOpenerModal ? `<button type="button" class="btn" id="modal-back-btn">← Voltar</button>` : ""}
+        <button type="button" class="btn" data-jump-stage="${esc(stage.id)}">Ir para ${esc(stage.shortTitle)}</button>
+        <a class="btn btn-primary" href="${esc(DATA.wikiUrl(drop.wikiPage))}" target="_blank" rel="noopener noreferrer">Wiki Oficial ↗</a>
+      </div>`;
+
+    $("#modal-back-btn")?.addEventListener("click", () => {
+      const prev = lastOpenerModal;
+      lastOpenerModal = null;
+      openModal(prev);
+    });
+    openModal("#item-modal");
+  }
+
   function openStrategyModal(stageId) {
     const st = DATA.STAGES.find((s) => s.id === stageId);
     if (!st) return;
@@ -922,6 +1199,7 @@
       <div class="modal-section"><h4>🏗️ Arena</h4><p>${rich(st.strategy.arenaSetup)}</p></div>
       <div class="modal-section"><h4>🧪 Suporte, Munição &amp; Frascos</h4><p>${rich(st.strategy.flaskOrSupport)}${st.ammo ? `<br><br><strong>Munição:</strong> ${esc(st.ammo)}` : ""}</p></div>
       <div class="modal-section shortcut-box"><h4>⚡ Fácil vs Meta</h4><p>${rich(st.strategy.easyVsMeta)}</p></div>
+      ${renderBossDropsDrawer(st, "", "modal")}
       ${mount ? `<div class="modal-actions"><button type="button" class="btn" data-item-id="${esc(mount.id)}" data-from-modal="#strategy-modal">${sprite(mount.sprite, mount.name, 20)} Montaria: ${esc(mount.name)}</button></div>` : ""}`;
     openModal("#strategy-modal");
   }
@@ -1112,6 +1390,12 @@
       saveState();
       render();
       document.getElementById("stage-" + targetStage)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+
+    const dropBtn = t.closest("[data-drop-id][data-drop-stage]");
+    if (dropBtn) {
+      openDropModal(dropBtn.dataset.dropStage, dropBtn.dataset.dropId, dropBtn.dataset.fromModal || null);
       return;
     }
 
