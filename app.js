@@ -4,6 +4,7 @@
   const DATA = window.TERRARIA_DATA;
   const OWNED_KEY = "terraria-fast-wiki-owned-v1";
   const WORLD_KEY = "terraria-fast-wiki-world-v1";
+  const FISHING_OWNED_KEY = "terraria-fast-wiki-fishing-v1";
   const STATE_KEY = "terraria-fast-wiki-ui-v2";
 
   const ID_MIGRATIONS = {
@@ -32,7 +33,7 @@
   };
 
   const defaultState = {
-    tab: "matrix", // matrix | class | bosses | progression | shimmer | potions | events
+    tab: "matrix", // matrix | class | bosses | progression | shimmer | potions | fishing | events
     focusClass: "melee",
     difficulty: "expert",
     biome: "both", // both | corruption | crimson
@@ -44,12 +45,32 @@
     styleFilter: "all", // all | safe | dps | v145
     bossFilter: "all", // all | pre | hard | opt
     shimmerFilter: "all", // all | find | upgrades | reforge | cycles | postml
+    fishingFilter: "all", // all | sim | biomes | crates | angler | rods | bloodlava
+    fishingPhase: "all", // all | pre | hard
+    fishSim: {
+      rodId: "fiberglass-fishing-pole",
+      baitId: "journeyman-bait",
+      anglerArmor: false,
+      tackleBag: false,
+      earring: false,
+      bobber: false,
+      fishingPotion: true,
+      cratePotion: true,
+      gummyWorm: false,
+      toilet: false,
+      chum: 0,
+      time: "peak",
+      weather: "clear",
+      moon: "normal",
+      poolSize: 300
+    },
     search: ""
   };
 
   let state = loadJSON(STATE_KEY, defaultState, true);
   let ownedSet = loadOwned();
   let worldSet = loadWorld();
+  let ownedFishingSet = loadFishingOwned();
   let currentModalItemId = null;
   let lastOpenerModal = null;
   let lastFocusedEl = null;
@@ -61,11 +82,16 @@
   function loadJSON(key, fallback, stripSearch) {
     try {
       const raw = localStorage.getItem(key);
-      if (!raw) return { ...fallback };
+      if (!raw) return { ...fallback, fishSim: { ...fallback.fishSim } };
       const parsed = JSON.parse(raw);
-      return { ...fallback, ...parsed, ...(stripSearch ? { search: "" } : {}) };
+      return {
+        ...fallback,
+        ...parsed,
+        fishSim: { ...fallback.fishSim, ...(parsed.fishSim || {}) },
+        ...(stripSearch ? { search: "" } : {})
+      };
     } catch {
-      return { ...fallback };
+      return { ...fallback, fishSim: { ...fallback.fishSim } };
     }
   }
 
@@ -106,6 +132,167 @@
 
   function saveWorld() {
     try { localStorage.setItem(WORLD_KEY, JSON.stringify(Array.from(worldSet))); } catch {}
+  }
+
+  function loadFishingOwned() {
+    try {
+      const raw = localStorage.getItem(FISHING_OWNED_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch { return new Set(); }
+  }
+
+  function saveFishingOwned() {
+    try { localStorage.setItem(FISHING_OWNED_KEY, JSON.stringify(Array.from(ownedFishingSet))); } catch {}
+  }
+
+  // ===== FISHING SIMULATOR & LOOKUP =====
+  function simulateFishing() {
+    const F = DATA.FISHING;
+    const sim = state.fishSim || defaultState.fishSim;
+    const rod = F.RODS.find((r) => r.id === sim.rodId) || F.RODS[0];
+    const bait = F.BAITS.find((b) => b.id === sim.baitId) || F.BAITS[0];
+    const chumArr = [0, 11, 17, 20];
+    const chumIdx = Math.max(0, Math.min(3, Number(sim.chum) || 0));
+
+    const base =
+      rod.power +
+      bait.power +
+      (sim.anglerArmor ? 15 : 0) +
+      (sim.tackleBag ? 10 : 0) +
+      (sim.earring ? 10 : 0) +
+      (sim.bobber ? 10 : 0) +
+      (sim.fishingPotion ? 15 : 0) +
+      (sim.gummyWorm ? 3 : 0) +
+      (sim.toilet ? 5 : 0) +
+      chumArr[chumIdx];
+
+    const timeMap = { peak: 1.3, normal: 1.0, bad: 0.8 };
+    const weatherMap = { rain: 1.2, cloudy: 1.1, clear: 1.0 };
+    const moonMap = { full: 1.1, normal: 1.0, new: 0.9 };
+
+    const timeMult = timeMap[sim.time] || 1.0;
+    const weatherMult = weatherMap[sim.weather] || 1.0;
+    const moonMult = moonMap[sim.moon] || 1.0;
+    const envMult = timeMult * weatherMult * moonMult;
+
+    const poolSize = Math.max(1, Number(sim.poolSize) || 300);
+    const poolMult = poolSize >= 300 ? 1.0 : poolSize / 300;
+    const totalFP = Math.max(1, Math.floor(base * envMult * poolMult));
+
+    const crateChance = sim.cratePotion ? 0.25 : 0.10;
+    const pCommon = 1 / Math.max(2, 150 / totalFP);
+    const pUncommon = 1 / Math.max(3, 300 / totalFP);
+    const pRare = 1 / Math.max(4, 1050 / totalFP);
+    const pVeryRare = 1 / Math.max(5, 2250 / totalFP);
+    const pExtreme = 1 / Math.max(6, 4500 / totalFP);
+
+    const goldenCratePct = crateChance * pVeryRare;
+    const biomeCratePct = crateChance * (1 - pVeryRare) * pRare;
+    const ironCratePct = crateChance * (1 - pVeryRare) * (1 - pRare) * pUncommon;
+    const woodCratePct = crateChance * (1 - pVeryRare) * (1 - pRare) * (1 - pUncommon);
+
+    const canLava = Boolean(rod.lava || bait.lava || sim.tackleBag);
+    const hasJunk = totalFP < 50;
+
+    return {
+      rod, bait, base, envMult, poolMult, poolSize, totalFP,
+      crateChance, pCommon, pUncommon, pRare, pVeryRare, pExtreme,
+      goldenCratePct, biomeCratePct, ironCratePct, woodCratePct,
+      canLava, hasJunk
+    };
+  }
+
+  function findFishingEntry(key) {
+    const F = DATA.FISHING;
+    if (!F || !key) return null;
+    const rod = F.RODS.find((r) => r.id === key);
+    if (rod) {
+      return {
+        id: rod.id, name: rod.name, namePt: rod.namePt, sprite: rod.sprite, wikiPage: rod.wikiPage,
+        badge: `${rod.power}% FP`, phase: rod.phase, kind: "Vara de Pesca", biome: rod.biome,
+        where: rod.source, use: rod.lava ? "Pesca na **Lava** com isca comum!" : "Vara de Pesca",
+        note: rod.note, checkable: true
+      };
+    }
+    const bait = F.BAITS.find((b) => b.id === key);
+    if (bait) {
+      return {
+        id: bait.id, name: bait.name, namePt: bait.namePt, sprite: bait.sprite, wikiPage: bait.wikiPage,
+        badge: `${bait.power}% Isca`, phase: bait.id === "truffle-worm" ? "Hardmode" : "Pre-Hardmode",
+        kind: bait.lava ? "Isca de Lava" : "Isca", biome: null,
+        where: bait.source, use: bait.lava ? "Permite pescar em **Lava** com qualquer vara!" : "Poder de isca somado à vara.",
+        note: bait.note || "", checkable: false
+      };
+    }
+    const gear = F.GEAR.find((g) => g.id === key);
+    if (gear) {
+      return {
+        id: gear.id, name: gear.name, namePt: gear.namePt, sprite: gear.sprite, wikiPage: gear.wikiPage,
+        badge: gear.dropRate, phase: gear.phase, kind: gear.category, biome: null,
+        where: gear.source, use: gear.bonus, note: gear.note,
+        checkable: gear.category === "Armadura" || gear.category === "Acessório" || gear.id === "shellphone" || gear.id === "gummy-worm"
+      };
+    }
+    for (const b of F.BIOMES) {
+      const c = b.catches.find((x) => x.id === key);
+      if (c) {
+        return {
+          id: c.id, name: c.name, namePt: c.namePt, sprite: c.sprite, wikiPage: c.wikiPage,
+          badge: resolveDiffVal(c.chance, state.difficulty), phase: c.phase, kind: c.rarity, biome: c.biome || b.biome,
+          where: `${b.icon} ${b.name} (${b.namePt}) — ${b.liquid} ${b.minTiles}`,
+          use: c.use, note: c.note,
+          checkable: F.ALL_CHECKLIST_IDS.includes(c.id)
+        };
+      }
+    }
+    for (const ms of F.ANGLER.milestones) {
+      const id = "ms-" + norm(ms.name).replace(/[^a-z0-9]+/g, "-");
+      if (key === id) {
+        return {
+          id, name: ms.name, namePt: ms.namePt, sprite: ms.sprite, wikiPage: ms.wikiPage,
+          badge: `Angler · ${ms.quest}`, phase: ms.quest.includes("HM") ? "Hardmode" : "Pre-Hardmode",
+          kind: "Marco Garantido", biome: null,
+          where: `Recompensa **100% garantida** na **${ms.quest}** do Angler (por personagem).`,
+          use: ms.note, note: "Contagem de quests é salva por personagem, não por mundo.",
+          checkable: true
+        };
+      }
+    }
+    for (const cr of F.CRATES) {
+      for (const l of cr.loot) {
+        const id = `crate-${cr.id}-${norm(l.name).replace(/[^a-z0-9]+/g, "-")}`;
+        if (key === id) {
+          return {
+            id, name: l.name, namePt: `Loot de ${cr.preName} / ${cr.hmName}`, sprite: l.sprite, wikiPage: l.wikiPage,
+            badge: l.rate, phase: "Pre-Hardmode / HM", kind: "Loot de Caixa", biome: cr.biome,
+            where: `**${cr.preName}** (Pré-HM) ou **${cr.hmName}** (HM) — ${cr.where}`,
+            use: l.note, note: cr.hmBonus, checkable: false
+          };
+        }
+      }
+    }
+    for (const rw of F.ANGLER.rngRewards) {
+      const id = "rw-" + norm(rw.name).replace(/[^a-z0-9]+/g, "-");
+      if (key === id) {
+        return {
+          id, name: rw.name, namePt: `Recompensa Angler (${rw.req})`, sprite: rw.sprite, wikiPage: rw.wikiPage,
+          badge: rw.rate, phase: rw.req.includes("HM") ? "Hardmode" : "Pre-Hardmode",
+          kind: "Angler RNG", biome: null,
+          where: `Quest do Angler — ${rw.req}`,
+          use: rw.note, note: "Mantenha peças já ganhas no inventário para ativar proteção contra duplicatas (1.4.4+)!",
+          checkable: false
+        };
+      }
+    }
+    return null;
+  }
+
+  function fmtPct(p) {
+    const val = p * 100;
+    if (val >= 10) return val.toFixed(1) + "%";
+    if (val >= 1) return val.toFixed(2) + "%";
+    return val.toFixed(2) + "%";
   }
 
   function showToast(msg) {
@@ -293,6 +480,13 @@
       return;
     }
 
+    if (state.tab === "fishing" && DATA.FISHING) {
+      const ids = DATA.FISHING.ALL_CHECKLIST_IDS;
+      const done = ids.filter((id) => ownedFishingSet.has(id) || ownedSet.has(id)).length;
+      pill.textContent = `${done} / ${ids.length} pesca`;
+      return;
+    }
+
     const set = new Set();
     const stages = getScopedStages();
     const classes = state.tab === "class" ? DATA.CLASSES.filter((c) => c.id === state.focusClass) : DATA.CLASSES;
@@ -440,6 +634,22 @@
           <button type="button" data-shimmer-filter="upgrades" class="${state.shimmerFilter === "upgrades" ? "active" : ""}">8 Upgrades</button>
           <button type="button" data-shimmer-filter="reforge" class="${state.shimmerFilter === "reforge" ? "active" : ""}">Reforja Grátis</button>
           <button type="button" data-shimmer-filter="cycles" class="${state.shimmerFilter === "cycles" ? "active" : ""}">Trocas</button>
+        </div>`;
+    } else if (state.tab === "fishing") {
+      box.innerHTML = `
+        <div class="pill-group" role="group" aria-label="Filtro Pescaria">
+          <button type="button" data-fishing-filter="all" class="${state.fishingFilter === "all" ? "active" : ""}">Tudo</button>
+          <button type="button" data-fishing-filter="sim" class="${state.fishingFilter === "sim" ? "active" : ""}">Simulador</button>
+          <button type="button" data-fishing-filter="biomes" class="${state.fishingFilter === "biomes" ? "active" : ""}">Biomas</button>
+          <button type="button" data-fishing-filter="crates" class="${state.fishingFilter === "crates" ? "active" : ""}">Caixas (13)</button>
+          <button type="button" data-fishing-filter="angler" class="${state.fishingFilter === "angler" ? "active" : ""}">Angler</button>
+          <button type="button" data-fishing-filter="rods" class="${state.fishingFilter === "rods" ? "active" : ""}">Varas &amp; Iscas</button>
+          <button type="button" data-fishing-filter="bloodlava" class="${state.fishingFilter === "bloodlava" ? "active" : ""}">Blood Moon &amp; Lava</button>
+        </div>
+        <div class="pill-group" role="group" aria-label="Fase">
+          <button type="button" data-fishing-phase="all" class="${state.fishingPhase === "all" ? "active" : ""}">Todas</button>
+          <button type="button" data-fishing-phase="pre" class="${state.fishingPhase === "pre" ? "active" : ""}">Pré-HM</button>
+          <button type="button" data-fishing-phase="hard" class="${state.fishingPhase === "hard" ? "active" : ""}">Hardmode</button>
         </div>`;
     } else if (state.tab === "progression") {
       box.innerHTML = `<button type="button" class="btn btn-sm btn-danger-soft" id="btn-reset-world">↺ Resetar Checklist</button>`;
@@ -625,9 +835,15 @@
       return;
     }
 
-    if (!hits.length && !dropHits.length) { box.innerHTML = ""; return; }
-    const itemChips = hits.slice(0, 18).map((id) => renderChip(id, q, true)).join("");
-    const dropChips = dropHits.slice(0, 12).map(({ stage, drop }) => `
+    if (!hits.length && !dropHits.length) {
+      const fishHits = state.tab !== "fishing" ? findFishingSearchHits(q) : [];
+      if (!fishHits.length) { box.innerHTML = ""; return; }
+      box.innerHTML = `<div class="global-search-box"><h3>Resultados em Pescaria (${fishHits.length})</h3><div class="chips-list">${fishHits.slice(0, 14).map((fh) => renderFishingSearchChip(fh)).join("")}</div></div>`;
+      return;
+    }
+    const fishHits = state.tab !== "fishing" ? findFishingSearchHits(q) : [];
+    const itemChips = hits.slice(0, 16).map((id) => renderChip(id, q, true)).join("");
+    const dropChips = dropHits.slice(0, 10).map(({ stage, drop }) => `
       <button type="button" class="item-chip is-match" data-drop-stage="${esc(stage.id)}" data-drop-id="${esc(drop.id)}" title="${esc(drop.name)} (${esc(stage.shortTitle)})">
         ${sprite(drop.sprite, drop.name, 26)}
         <span class="chip-text">
@@ -635,8 +851,69 @@
           <span class="chip-meta">Drop · ${esc(stage.shortTitle)}</span>
         </span>
       </button>`).join("");
-    const total = hits.length + dropHits.length;
-    box.innerHTML = `<div class="global-search-box"><h3>Itens &amp; Drops encontrados em toda a Wiki (${Math.min(total, 30)}${total > 30 ? "+" : ""})</h3><div class="chips-list">${itemChips}${dropChips}</div></div>`;
+    const fishChips = fishHits.slice(0, 8).map((fh) => renderFishingSearchChip(fh)).join("");
+    const total = hits.length + dropHits.length + fishHits.length;
+    box.innerHTML = `<div class="global-search-box"><h3>Itens, Drops &amp; Pescaria encontrados (${Math.min(total, 34)}${total > 34 ? "+" : ""})</h3><div class="chips-list">${itemChips}${dropChips}${fishChips}</div></div>`;
+  }
+
+  function findFishingSearchHits(q) {
+    const F = DATA.FISHING;
+    if (!F || !q) return [];
+    const out = [];
+    const seen = new Set();
+    const push = (id, name, sub, spr, itemId) => {
+      const k = name.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ id, name, sub, sprite: spr, itemId });
+    };
+    for (const r of F.RODS) {
+      if (norm(`${r.name} ${r.namePt} ${r.source} ${r.note}`).includes(q)) push(r.id, r.name, `Vara · ${r.power}% FP`, r.sprite, null);
+    }
+    for (const b of F.BAITS) {
+      if (norm(`${b.name} ${b.namePt} ${b.source} ${b.note || ""}`).includes(q)) push(b.id, b.name, `Isca · ${b.power}%`, b.sprite, null);
+    }
+    for (const g of F.GEAR) {
+      if (norm(`${g.name} ${g.namePt} ${g.source} ${g.bonus} ${g.note}`).includes(q)) push(g.id, g.name, `Pesca · ${g.category}`, g.sprite, g.itemId || null);
+    }
+    for (const bm of F.BIOMES) {
+      for (const c of bm.catches) {
+        if (norm(`${c.name} ${c.namePt} ${c.use} ${c.note} ${bm.name} ${bm.namePt}`).includes(q)) push(c.id, c.name, `Pesca · ${bm.namePt}`, c.sprite, c.itemId || null);
+      }
+    }
+    for (const cr of F.CRATES) {
+      if (norm(`${cr.preName} ${cr.preNamePt} ${cr.hmName} ${cr.hmNamePt} ${cr.where}`).includes(q)) {
+        push(`crate-${cr.id}`, `${cr.preName} / ${cr.hmName}`, `Caixa · ${cr.where}`, cr.preSprite, null, "crates");
+      }
+      for (const l of cr.loot) {
+        if (norm(`${l.name} ${l.note}`).includes(q)) {
+          push(`crate-${cr.id}-${norm(l.name).replace(/[^a-z0-9]+/g, "-")}`, l.name, `${cr.preName} (${l.rate})`, l.sprite, l.itemId || null);
+        }
+      }
+    }
+    return out;
+  }
+
+  function renderFishingSearchChip(fh) {
+    if (fh.id.startsWith("crate-") && fh.sub.startsWith("Caixa")) {
+      return `
+        <button type="button" class="item-chip is-match" data-goto-fishing="crates">
+          ${sprite(fh.sprite, fh.name, 26)}
+          <span class="chip-text">
+            <span class="chip-name">${esc(fh.name)}</span>
+            <span class="chip-meta">${esc(fh.sub)}</span>
+          </span>
+        </button>`;
+    }
+    const attr = fh.itemId && DATA.ITEMS[fh.itemId] ? `data-item-id="${esc(fh.itemId)}"` : `data-fish-id="${esc(fh.id)}"`;
+    return `
+      <button type="button" class="item-chip is-match" ${attr}>
+        ${sprite(fh.sprite, fh.name, 26)}
+        <span class="chip-text">
+          <span class="chip-name">${esc(fh.name)}</span>
+          <span class="chip-meta">${esc(fh.sub)}</span>
+        </span>
+      </button>`;
   }
 
   // ===== TAB 1: MATRIX VIEW =====
@@ -992,7 +1269,402 @@
       renderGroup("🛠️ Poções Utilitárias & Super Cura", DATA.ESSENTIAL_POTIONS.utility);
   }
 
-  // ===== TAB 7: EVENTOS, NPCs & MECÂNICAS =====
+  // ===== TAB 7: PESCARIA (SIMULATOR, BIOMES, CRATES, ANGLER) =====
+  function renderFishingRarityBadge(rarity) {
+    const r = String(rarity || "").toLowerCase();
+    if (r.includes("ext")) return `<span class="tag-badge tag-very-rare">${esc(rarity)}</span>`;
+    if (r.includes("muito") || r.includes("chefe")) return `<span class="tag-badge tag-rare">${esc(rarity)}</span>`;
+    if (r.includes("caixa") || r.includes("quest")) return `<span class="tag-badge tag-fish">${esc(rarity)}</span>`;
+    if (r.includes("raro")) return `<span class="tag-badge tag-drop">${esc(rarity)}</span>`;
+    return `<span class="tag-badge tag-src">${esc(rarity)}</span>`;
+  }
+
+  function renderFishingSimulator() {
+    const F = DATA.FISHING;
+    const sim = state.fishSim;
+    const res = simulateFishing();
+
+    const rodOptions = F.RODS.map((r) => `<option value="${esc(r.id)}" ${r.id === sim.rodId ? "selected" : ""}>${esc(r.name)} (${r.power}%${r.lava ? " · Lava" : ""})</option>`).join("");
+    const baitOptions = F.BAITS.map((b) => `<option value="${esc(b.id)}" ${b.id === sim.baitId ? "selected" : ""}>${esc(b.name)} (${b.power}%${b.lava ? " · Lava" : ""})</option>`).join("");
+
+    const toggles = [
+      { key: "anglerArmor", label: "Set Angler (+15)" },
+      { key: "tackleBag", label: "Lavaproof Tackle Bag (+10 + Lava)" },
+      { key: "earring", label: "Angler Earring extra (+10)" },
+      { key: "bobber", label: "Fishing Bobber (+10)" },
+      { key: "fishingPotion", label: "Fishing Potion (+15)" },
+      { key: "cratePotion", label: "Crate Potion (10→25%)" },
+      { key: "gummyWorm", label: "Gummy Worm (+3)" },
+      { key: "toilet", label: "Inner Tube / Vaso (+5)" }
+    ].map((tg) => `
+      <button type="button" class="fish-toggle-btn ${sim[tg.key] ? "active" : ""}" data-fish-toggle="${tg.key}" aria-pressed="${Boolean(sim[tg.key])}">
+        ${sim[tg.key] ? "✓" : "○"} ${esc(tg.label)}
+      </button>`).join("");
+
+    return `
+      <div class="fish-sim-panel">
+        <div class="fish-sim-head">
+          <div>
+            <h3>⚡ Simulador de Poder de Pesca &amp; Chances Reais (1.4.6.2)</h3>
+            <p>Combine vara, isca, acessórios, poções, Chum Buckets, clima e tamanho do lago — recalcula tudo ao vivo.</p>
+          </div>
+          <span class="tag-badge ${res.canLava ? "tag-lava" : "tag-src"}">${res.canLava ? "🔥 Pesca em Lava: ON" : "🔥 Lava: OFF"}</span>
+        </div>
+
+        <div class="fish-sim-controls">
+          <div class="fish-select-group">
+            <label for="fish-rod">Vara de Pesca</label>
+            <select id="fish-rod" class="fish-select" data-fish-sim="rodId">${rodOptions}</select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-bait">Isca</label>
+            <select id="fish-bait" class="fish-select" data-fish-sim="baitId">${baitOptions}</select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-time">Horário</label>
+            <select id="fish-time" class="fish-select" data-fish-sim="time">
+              <option value="peak" ${sim.time === "peak" ? "selected" : ""}>Pico 4h30–6h / 18h–19h30 (+30%)</option>
+              <option value="normal" ${sim.time === "normal" ? "selected" : ""}>Normal (+0%)</option>
+              <option value="bad" ${sim.time === "bad" ? "selected" : ""}>Ruim 9h–15h / 21h–0h30 (−20%)</option>
+            </select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-weather">Clima</label>
+            <select id="fish-weather" class="fish-select" data-fish-sim="weather">
+              <option value="rain" ${sim.weather === "rain" ? "selected" : ""}>Chuva (+20%)</option>
+              <option value="cloudy" ${sim.weather === "cloudy" ? "selected" : ""}>Nublado (+10%)</option>
+              <option value="clear" ${sim.weather === "clear" ? "selected" : ""}>Céu limpo (+0%)</option>
+            </select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-moon">Fase da Lua</label>
+            <select id="fish-moon" class="fish-select" data-fish-sim="moon">
+              <option value="full" ${sim.moon === "full" ? "selected" : ""}>Lua Cheia (+10%)</option>
+              <option value="normal" ${sim.moon === "normal" ? "selected" : ""}>Intermediária (+0%)</option>
+              <option value="new" ${sim.moon === "new" ? "selected" : ""}>Lua Nova (−10%)</option>
+            </select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-pool">Blocos do Lago</label>
+            <select id="fish-pool" class="fish-select" data-fish-sim="poolSize">
+              <option value="300" ${Number(sim.poolSize) === 300 ? "selected" : ""}>300+ (Ideal — 100%)</option>
+              <option value="200" ${Number(sim.poolSize) === 200 ? "selected" : ""}>200 blocos (67%)</option>
+              <option value="150" ${Number(sim.poolSize) === 150 ? "selected" : ""}>150 blocos (50%)</option>
+              <option value="75" ${Number(sim.poolSize) === 75 ? "selected" : ""}>75 blocos (25% — mín.)</option>
+            </select>
+          </div>
+          <div class="fish-select-group">
+            <label for="fish-chum">Chum Buckets no Lago</label>
+            <select id="fish-chum" class="fish-select" data-fish-sim="chum">
+              <option value="0" ${Number(sim.chum) === 0 ? "selected" : ""}>0 baldes (+0)</option>
+              <option value="1" ${Number(sim.chum) === 1 ? "selected" : ""}>1 balde (+11 FP)</option>
+              <option value="2" ${Number(sim.chum) === 2 ? "selected" : ""}>2 baldes (+17 FP)</option>
+              <option value="3" ${Number(sim.chum) === 3 ? "selected" : ""}>3 baldes (+20 FP máx.)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="fish-toggle-grid">${toggles}</div>
+
+        <div class="dps-strip">
+          <div class="kpi-box kpi-accent">
+            <small>Poder de Pesca Total</small>
+            <strong>${res.totalFP} FP</strong>
+            <span>Base ${res.base} × Clima ${res.envMult.toFixed(2)}× × Lago ${Math.round(res.poolMult * 100)}%</span>
+          </div>
+          <div class="kpi-box">
+            <small>Chance de Caixa / Pescaria</small>
+            <strong>${Math.round(res.crateChance * 100)}%</strong>
+            <span>${sim.cratePotion ? "Crate Potion ativa (2.5×!)" : "Sem Crate Potion (padrão 1/10)"}</span>
+          </div>
+          <div class="kpi-box">
+            <small>Raro / Muito Raro / Ext.</small>
+            <strong>${fmtPct(res.pRare)} / ${fmtPct(res.pVeryRare)}</strong>
+            <span>Ext. Raro (ex: Serpent/Truffle): ${fmtPct(res.pExtreme)}</span>
+          </div>
+          <div class="kpi-box">
+            <small>Status do Lago</small>
+            <strong>${res.hasJunk ? "⚠ Lixo!" : "✓ Limpo"}</strong>
+            <span>${res.hasJunk ? "<50 FP gera sapato/lata/alga!" : "Sem lixo (50+ FP)"}</span>
+          </div>
+        </div>
+
+        <div class="fish-crate-breakdown">
+          <strong>Distribuição por pescaria:</strong>
+          <span class="fish-crate-pill gold">Golden/Titanium: ${fmtPct(res.goldenCratePct)}</span>
+          <span class="fish-crate-pill biome">Bioma: ${fmtPct(res.biomeCratePct)}</span>
+          <span class="fish-crate-pill">Iron/Mythril: ${fmtPct(res.ironCratePct)}</span>
+          <span class="fish-crate-pill">Wooden/Pearlwood: ${fmtPct(res.woodCratePct)}</span>
+          <span class="fish-crate-pill ${res.hasJunk ? "warn" : "ok"}">${res.hasJunk ? "Risco de lixo (<50 FP)" : "Zero lixo (50+ FP)"}</span>
+        </div>
+      </div>`;
+  }
+
+  function renderFishingTab(q) {
+    const F = DATA.FISHING;
+    if (!F) return `<div class="empty-state"><h3>Dados de pescaria não carregados.</h3></div>`;
+    const flt = state.fishingFilter;
+    const ph = state.fishingPhase;
+
+    const matchPhase = (itemPhase) => {
+      if (ph === "all") return true;
+      const s = String(itemPhase || "").toLowerCase();
+      if (ph === "pre") return s.includes("pre");
+      if (ph === "hard") return s.includes("hard") || s.includes("hm");
+      return true;
+    };
+
+    const hero = `
+      <div class="page-hero">
+        <div>
+          <h2>🎣 Sistema de Pescaria — Guia Estratégico &amp; Simulador</h2>
+          <p>O que talvez você consiga em cada bioma, todas as 13 caixas (Pré-HM ↔ Hardmode), quests do Angler, varas, iscas, Blood Moon &amp; Lava.</p>
+        </div>
+        <span class="tag-badge tag-fish">Combo Meta: Sonar + Crate + Fishing Potion + F3</span>
+      </div>`;
+
+    let body = "";
+
+    // Simulator + Golden Rules + Easy vs Trap
+    if (flt === "all" || flt === "sim") {
+      body += renderFishingSimulator();
+      body += `<div class="section-block"><h3 class="block-title">📜 As 4 Regras de Ouro da Pescaria (1.4.4–1.4.6.2)</h3>
+        <div class="cards-grid-2">${F.RULES.map((r) => `<div class="info-card"><h3>${esc(r.title)}</h3><p>${rich(r.desc)}</p></div>`).join("")}</div></div>`;
+      body += `<div class="section-block"><h3 class="block-title">⚖️ Vale a Pena Pescar vs. Armadilha de Tempo</h3>
+        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Objetivo</th><th>Armadilha</th><th>Estratégia Inteligente</th><th>Por quê</th></tr></thead><tbody>
+          ${F.EASY_VS_TRAP.map((e) => `<tr><td><strong>${esc(e.topic)}</strong></td><td style="color:#fecdd3">${esc(e.trap)}</td><td style="color:#a7f3d0"><strong>${esc(e.easy)}</strong></td><td style="color:var(--text-muted)">${rich(e.why)}</td></tr>`).join("")}
+        </tbody></table></div></div>`;
+    }
+
+    // Biomes (also powers bloodlava filter!)
+    if (flt === "all" || flt === "biomes" || flt === "bloodlava") {
+      const targetBiomes = flt === "bloodlava"
+        ? F.BIOMES.filter((b) => ["blood-moon", "lava", "honey"].includes(b.id))
+        : F.BIOMES;
+
+      const biomeCards = targetBiomes.map((b) => {
+        const oppBiome = Boolean(b.biome && state.biome !== "both" && b.biome !== state.biome);
+        const catches = b.catches.filter((c) => {
+          if (!matchPhase(c.phase)) return false;
+          if (!q) return true;
+          return norm(`${b.name} ${b.namePt} ${c.name} ${c.namePt} ${c.use} ${c.note}`).includes(q);
+        });
+        if (!catches.length && (q || !matchPhase(b.phase))) return "";
+
+        const cls = ["fish-biome-card"];
+        if (oppBiome) cls.push("biome-dimmed");
+        if (b.id === "lava") cls.push("is-lava");
+        if (b.id === "honey") cls.push("is-honey");
+        if (b.id === "blood-moon") cls.push("is-blood");
+
+        const liqBadge = b.liquid === "Lava" ? "tag-lava" : b.liquid === "Mel" ? "tag-honey" : "tag-fish";
+        const catchRows = catches.map((c) => {
+          const isOwned = ownedFishingSet.has(c.id) || (c.itemId && ownedSet.has(c.itemId));
+          const isMatch = Boolean(q && norm(`${c.name} ${c.namePt} ${c.use} ${c.note}`).includes(q));
+          const chanceTxt = resolveDiffVal(c.chance, state.difficulty);
+          const attr = c.itemId && DATA.ITEMS[c.itemId] ? `data-item-id="${esc(c.itemId)}"` : `data-fish-id="${esc(c.id)}"`;
+          return `
+            <button type="button" class="fish-catch-btn${isMatch ? " is-match" : ""}${isOwned ? " is-owned" : ""}" ${attr}>
+              ${sprite(c.sprite, c.name, 26)}
+              <span class="fish-catch-body">
+                <span class="fish-catch-name">${esc(c.name)}</span>
+                <span class="fish-catch-pt">${esc(c.namePt)} — ${rich(c.use)}</span>
+                <span class="fish-catch-badges">
+                  ${renderFishingRarityBadge(c.rarity)}
+                  <span class="tag-badge tag-src">${esc(chanceTxt)}</span>
+                  ${c.phase === "Hardmode" ? `<span class="tag-badge phase-hard">HM</span>` : ""}
+                </span>
+              </span>
+            </button>`;
+        }).join("");
+
+        return `
+          <div class="${cls.join(" ")}">
+            <div class="fish-biome-head">
+              <div class="fish-biome-title">
+                <span class="fish-biome-ico" aria-hidden="true">${b.icon}</span>
+                <div>
+                  <h3>${esc(b.name)}</h3>
+                  <small>${esc(b.namePt)}</small>
+                </div>
+              </div>
+              <div class="fish-biome-meta">
+                <span class="tag-badge ${liqBadge}">${esc(b.liquid)}</span>
+                <span class="tag-badge tag-src">${esc(b.minTiles)}</span>
+                ${b.phase === "Hardmode" ? `<span class="tag-badge phase-hard">Hardmode</span>` : `<span class="tag-badge phase-pre">Pré-HM+</span>`}
+              </div>
+            </div>
+            <p style="margin:0;font-size:0.79rem;color:#dbeafe;">${rich(b.strategyTip)}</p>
+            <div class="fish-catch-list">${catchRows}</div>
+          </div>`;
+      }).filter(Boolean).join("");
+
+      if (biomeCards) {
+        const heading = flt === "bloodlava"
+          ? "🩸 Blood Moon, 🔥 Lava & 🍯 Mel — Pescaria Especial"
+          : "🌍 Onde Pescar & O Que Talvez Você Consiga (14 Locais)";
+        body += `<div class="section-block"><h3 class="block-title">${heading}</h3><div class="cards-grid-2">${biomeCards}</div></div>`;
+      }
+    }
+
+    // Crates (all 13 pairs)
+    if (flt === "all" || flt === "crates") {
+      const crateCards = F.CRATES.map((cr) => {
+        const oppBiome = Boolean(cr.biome && state.biome !== "both" && cr.biome !== state.biome);
+        const hay = norm(`${cr.preName} ${cr.preNamePt} ${cr.hmName} ${cr.hmNamePt} ${cr.where} ${cr.hmBonus} ${cr.loot.map((l) => `${l.name} ${l.note}`).join(" ")}`);
+        if (q && !hay.includes(q)) return "";
+
+        const lootHtml = cr.loot.map((l) => {
+          const id = `crate-${cr.id}-${norm(l.name).replace(/[^a-z0-9]+/g, "-")}`;
+          const isMatch = Boolean(q && norm(`${l.name} ${l.note}`).includes(q));
+          const attr = l.itemId && DATA.ITEMS[l.itemId] ? `data-item-id="${esc(l.itemId)}"` : `data-fish-id="${esc(id)}"`;
+          return `
+            <button type="button" class="crate-loot-btn${isMatch ? " is-match" : ""}" ${attr} title="${esc(l.name)} — ${esc(l.rate)}">
+              ${sprite(l.sprite, l.name, 22)}
+              <span class="crate-loot-info">
+                <span class="crate-loot-name">${esc(l.name)}</span>
+                <span class="crate-loot-rate">${esc(l.rate)}</span>
+              </span>
+            </button>`;
+        }).join("");
+
+        return `
+          <div class="crate-card${oppBiome ? " biome-dimmed" : ""}" id="crate-${esc(cr.id)}">
+            <div class="crate-pair-head">
+              <div class="crate-sprites">
+                ${sprite(cr.preSprite, cr.preName, 30)}
+                <span class="crate-arrow">→</span>
+                ${sprite(cr.hmSprite, cr.hmName, 30)}
+              </div>
+              <div class="crate-titles">
+                <h3>${esc(cr.preName)} <span style="color:var(--text-dim);font-weight:500;">/ ${esc(cr.hmName)}</span></h3>
+                <small>${esc(cr.where)} · ${esc(cr.preNamePt)}</small>
+              </div>
+              <span class="tag-badge tag-fish">${esc(cr.tier)}</span>
+            </div>
+            <div class="crate-hm-note"><strong>Hardmode:</strong> ${rich(cr.hmBonus)}</div>
+            <div class="crate-loot-grid">${lootHtml}</div>
+          </div>`;
+      }).filter(Boolean).join("");
+
+      if (crateCards) {
+        body += `<div class="section-block"><h3 class="block-title">📦 Enciclopédia de Caixas — Pré-HM ↔ Hardmode (13 Pares)</h3>
+          <div class="cards-grid-2">${crateCards}</div></div>`;
+      }
+    }
+
+    // Angler Milestones & RNG
+    if (flt === "all" || flt === "angler") {
+      const msCards = F.ANGLER.milestones.map((m) => {
+        const id = "ms-" + norm(m.name).replace(/[^a-z0-9]+/g, "-");
+        if (q && !norm(`${m.quest} ${m.name} ${m.namePt} ${m.note}`).includes(q)) return "";
+        const isOwned = ownedFishingSet.has(id);
+        return `
+          <button type="button" class="milestone-card${isOwned ? " is-owned" : ""}" data-fish-id="${esc(id)}">
+            ${sprite(m.sprite, m.name, 34)}
+            <span style="flex:1;min-width:0;">
+              <span class="milestone-num">${esc(m.quest)}</span>
+              <strong>${esc(m.name)}</strong>
+              <small>${rich(m.note)}</small>
+            </span>
+          </button>`;
+      }).filter(Boolean).join("");
+
+      const rngRows = F.ANGLER.rngRewards
+        .filter((rw) => !q || norm(`${rw.name} ${rw.req} ${rw.note}`).includes(q))
+        .map((rw) => {
+          const id = "rw-" + norm(rw.name).replace(/[^a-z0-9]+/g, "-");
+          return `
+            <tr>
+              <td><button type="button" class="item-chip" style="margin:0;padding:4px 8px;" data-fish-id="${esc(id)}">${sprite(rw.sprite, rw.name, 22)}<span class="chip-name">${esc(rw.name)}</span></button></td>
+              <td style="color:var(--gold);font-weight:800;">${esc(rw.rate)}</td>
+              <td>${esc(rw.req)}</td>
+              <td style="color:var(--text-muted)">${rich(rw.note)}</td>
+            </tr>`;
+        }).join("");
+
+      if (msCards || rngRows) {
+        body += `<div class="section-block"><h3 class="block-title">🏆 Quests do Angler — Marcos 100% Garantidos (por personagem)</h3>
+          ${msCards ? `<div class="milestone-grid" style="margin-bottom:12px;">${msCards}</div>` : ""}
+          <div class="info-card" style="margin-bottom:12px;">
+            <h3>💡 Truques Essenciais do Angler (1.4.4–1.4.6.2)</h3>
+            <ul class="hero-tips">${F.ANGLER.tips.map((t) => `<li>${rich(t)}</li>`).join("")}</ul>
+          </div>
+          ${rngRows ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Recompensa</th><th>Chance</th><th>Requisito</th><th>Nota / Shimmer</th></tr></thead><tbody>${rngRows}</tbody></table></div>` : ""}
+        </div>`;
+      }
+    }
+
+    // Rods, Baits & Gear
+    if (flt === "all" || flt === "rods" || flt === "bloodlava") {
+      const rodsFiltered = F.RODS.filter((r) => {
+        if (flt === "bloodlava" && !["chum-caster", "hotline-fishing-hook"].includes(r.id)) return false;
+        if (!matchPhase(r.phase)) return false;
+        return !q || norm(`${r.name} ${r.namePt} ${r.source} ${r.note}`).includes(q);
+      });
+      const baitsFiltered = F.BAITS.filter((b) => {
+        if (flt === "bloodlava" && !b.lava && b.id !== "truffle-worm") return false;
+        return !q || norm(`${b.name} ${b.namePt} ${b.source} ${b.note || ""}`).includes(q);
+      });
+      const gearFiltered = F.GEAR.filter((g) => {
+        if (flt === "bloodlava" && !["lavaproof-fishing-hook", "lavaproof-tackle-bag", "chum-bucket", "sonar-potion"].includes(g.id)) return false;
+        return !q || norm(`${g.name} ${g.namePt} ${g.bonus} ${g.source} ${g.note}`).includes(q);
+      });
+
+      if (rodsFiltered.length) {
+        body += `<div class="section-block"><h3 class="block-title">🎣 Varas de Pesca (Ordem de Progressão)</h3>
+          <div class="cards-grid-3">${rodsFiltered.map((r) => {
+            const isOwned = ownedFishingSet.has(r.id);
+            const oppBiome = Boolean(r.biome && state.biome !== "both" && r.biome !== state.biome);
+            return `
+              <button type="button" class="mini-item-card${oppBiome ? " biome-dimmed" : ""}" style="${isOwned ? "border-color:rgba(16,185,129,0.72);background:rgba(16,185,129,0.11);" : ""}" data-fish-id="${esc(r.id)}">
+                ${sprite(r.sprite, r.name, 34)}
+                <span style="flex:1;min-width:0;">
+                  <strong>${esc(r.name)} <span style="color:var(--accent);font-size:0.78rem;">${r.power}%</span>${r.lava ? " 🔥" : ""}</strong>
+                  <small>${esc(r.namePt)} · ${esc(r.dropRate)}</small>
+                  <small style="color:#dbeafe">${rich(r.source)}</small>
+                </span>
+              </button>`;
+          }).join("")}</div></div>`;
+      }
+
+      if (baitsFiltered.length) {
+        body += `<div class="section-block"><h3 class="block-title">🪱 Iscas (Água, Lava &amp; Duke Fishron)</h3>
+          <div class="cards-grid-3">${baitsFiltered.map((b) => `
+            <button type="button" class="mini-item-card" data-fish-id="${esc(b.id)}">
+              ${sprite(b.sprite, b.name, 30)}
+              <span style="flex:1;min-width:0;">
+                <strong>${esc(b.name)} <span style="color:var(--gold);font-size:0.78rem;">${b.power}%</span>${b.lava ? " 🔥" : ""}</strong>
+                <small>${esc(b.namePt)} · ${esc(b.dropRate)}</small>
+                <small style="color:#dbeafe">${rich(b.source)}</small>
+              </span>
+            </button>`).join("")}</div></div>`;
+      }
+
+      if (gearFiltered.length) {
+        body += `<div class="section-block"><h3 class="block-title">🧰 Armadura, Acessórios, Poções &amp; Utilitários de Pesca</h3>
+          <div class="cards-grid-3">${gearFiltered.map((g) => {
+            const isOwned = ownedFishingSet.has(g.id) || (g.itemId && ownedSet.has(g.itemId));
+            const attr = g.itemId && DATA.ITEMS[g.itemId] ? `data-item-id="${esc(g.itemId)}"` : `data-fish-id="${esc(g.id)}"`;
+            return `
+              <button type="button" class="mini-item-card" style="${isOwned ? "border-color:rgba(16,185,129,0.72);background:rgba(16,185,129,0.11);" : ""}" ${attr}>
+                ${sprite(g.sprite, g.name, 30)}
+                <span style="flex:1;min-width:0;">
+                  <strong>${esc(g.name)}</strong>
+                  <small>${esc(g.bonus)} · ${esc(g.dropRate)}</small>
+                  <small style="color:#dbeafe">${rich(g.source)}</small>
+                </span>
+              </button>`;
+          }).join("")}</div></div>`;
+      }
+    }
+
+    if (!body) {
+      body = `<div class="empty-state"><h3>Nenhum resultado em Pescaria para "${esc(state.search)}"</h3><p>Limpe a busca ou troque o filtro acima.</p></div>`;
+    }
+    return hero + body;
+  }
+  // ===== TAB 8: EVENTOS, NPCs & MECÂNICAS =====
   function renderEventsTab(q) {
     const hero = `<div class="page-hero"><div><h2>🗺️ Eventos, NPCs, Pylons &amp; Fácil vs Meta</h2><p>Os melhores atalhos da comunidade, drops de eventos (com taxas reais 1.4.6.2) e mecânicas essenciais.</p></div></div>`;
 
@@ -1075,6 +1747,7 @@
     currentModalItemId = itemId;
     lastOpenerModal = fromModal || null;
     const usages = findUsages(itemId);
+    const fishHint = DATA.FISHING?.ITEM_FISHING_HINTS?.[itemId];
     const owned = ownedSet.has(itemId);
     const tagObj = it.tag ? TAG_LABELS[it.tag] : null;
 
@@ -1098,6 +1771,7 @@
 
       <div class="modal-section"><h4>Como obter / Craftar</h4><p>${rich(it.obtain)}</p></div>
       ${it.easyObtain ? `<div class="modal-section shortcut-box"><h4>⚡ Modo mais fácil / Atalho</h4><p>${rich(it.easyObtain)}</p></div>` : ""}
+      ${fishHint ? `<div class="modal-section fishing-hint-box"><h4>🎣 Alternativa / Origem na Pescaria</h4><p>${rich(fishHint.summary)}</p><div style="margin-top:8px;"><button type="button" class="btn btn-sm" data-goto-fishing="${esc(fishHint.section)}">Ver na aba Pescaria →</button></div></div>` : ""}
       ${it.tip ? `<div class="modal-section"><h4>Dica prática</h4><p>${rich(it.tip)}</p></div>` : ""}
       ${usages.length ? `<div class="modal-section"><h4>Usado em (clique para ir)</h4><div class="usage-tags">${usages.map((u) => `<button type="button" class="usage-tag" data-jump-stage="${esc(u.stageId)}" data-jump-class="${esc(u.clsId)}">${esc(u.label)}</button>`).join("")}</div></div>` : ""}
 
@@ -1180,6 +1854,63 @@
       openModal(prev);
     });
     openModal("#item-modal");
+  }
+
+  function openFishingModal(fishId, fromModal) {
+    const entry = findFishingEntry(fishId);
+    if (!entry) return;
+    currentModalItemId = null;
+    lastOpenerModal = fromModal || null;
+    const isOwned = ownedFishingSet.has(entry.id);
+
+    $("#item-modal-body").innerHTML = `
+      <div class="item-modal-head">
+        <div class="item-modal-sprite">${sprite(entry.sprite, entry.name, 48)}</div>
+        <div>
+          <h3 id="item-modal-title">${esc(entry.name)}</h3>
+          <div class="item-modal-pt">${esc(entry.namePt)}</div>
+          <div class="exp-badges">
+            <span class="tag-badge tag-fish">${esc(entry.kind)}</span>
+            <span class="tag-badge tag-drop">${esc(entry.badge)}</span>
+            <span class="tag-badge ${entry.phase.includes("Hard") && !entry.phase.includes("Pre") ? "phase-hard" : "phase-pre"}">${esc(entry.phase)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-section"><h4>📍 Onde Pescar / Como Obter</h4><p>${rich(entry.where)}</p></div>
+      <div class="modal-section fishing-hint-box"><h4>🎯 Uso &amp; Benefício</h4><p>${rich(entry.use)}</p></div>
+      ${entry.note ? `<div class="modal-section"><h4>💡 Dica / Observação</h4><p>${rich(entry.note)}</p></div>` : ""}
+      ${entry.biome ? `<div class="modal-section shortcut-box"><h4>🌍 Exclusivo de Bioma</h4><p>Exclusivo de mundos de <strong>${entry.biome === "corruption" ? "Corrupção" : "Carmesim"}</strong> (ou lago artificial via Dryad no Cemitério).</p></div>` : ""}
+
+      <div class="modal-actions">
+        ${lastOpenerModal ? `<button type="button" class="btn" id="modal-back-btn">← Voltar</button>` : ""}
+        ${entry.checkable ? `<button type="button" class="btn ${isOwned ? "active" : "btn-primary"}" data-fish-owned="${esc(entry.id)}">${isOwned ? "✓ Coletado (desmarcar)" : "☐ Marcar na Pescaria"}</button>` : ""}
+        <a class="btn btn-primary" href="${esc(DATA.wikiUrl(entry.wikiPage))}" target="_blank" rel="noopener noreferrer">Wiki Oficial ↗</a>
+      </div>`;
+
+    $("#modal-back-btn")?.addEventListener("click", () => {
+      const prev = lastOpenerModal;
+      lastOpenerModal = null;
+      openModal(prev);
+    });
+    openModal("#item-modal");
+  }
+
+  function toggleFishingOwned(fishId) {
+    const now = !ownedFishingSet.has(fishId);
+    if (now) ownedFishingSet.add(fishId); else ownedFishingSet.delete(fishId);
+    saveFishingOwned();
+    const mBtn = document.querySelector(`[data-fish-owned="${CSS.escape(fishId)}"]`);
+    if (mBtn) {
+      mBtn.textContent = now ? "✓ Coletado (desmarcar)" : "☐ Marcar na Pescaria";
+      mBtn.classList.toggle("active", now);
+      mBtn.classList.toggle("btn-primary", !now);
+    }
+    updateProgressPill();
+    if (state.tab === "fishing") {
+      const view = $("#app-view");
+      view.innerHTML = renderFishingTab(norm(state.search).trim());
+    }
   }
 
   function openStrategyModal(stageId) {
@@ -1299,6 +2030,7 @@
     else if (state.tab === "progression") view.innerHTML = renderProgressionTab(q);
     else if (state.tab === "shimmer") view.innerHTML = renderShimmerTab(q);
     else if (state.tab === "potions") view.innerHTML = renderPotionsTab(q);
+    else if (state.tab === "fishing") view.innerHTML = renderFishingTab(q);
     else if (state.tab === "events") view.innerHTML = renderEventsTab(q);
   }
 
@@ -1340,6 +2072,41 @@
 
     const shimF = t.closest("[data-shimmer-filter]");
     if (shimF && shimF.dataset.shimmerFilter !== state.shimmerFilter) { state.shimmerFilter = shimF.dataset.shimmerFilter; saveState(); render(); return; }
+
+    const fishF = t.closest("[data-fishing-filter]");
+    if (fishF && fishF.dataset.fishingFilter !== state.fishingFilter) { state.fishingFilter = fishF.dataset.fishingFilter; saveState(); render(); return; }
+
+    const fishPh = t.closest("[data-fishing-phase]");
+    if (fishPh && fishPh.dataset.fishingPhase !== state.fishingPhase) { state.fishingPhase = fishPh.dataset.fishingPhase; saveState(); render(); return; }
+
+    const fishTog = t.closest("[data-fish-toggle]");
+    if (fishTog) {
+      const key = fishTog.dataset.fishToggle;
+      state.fishSim[key] = !state.fishSim[key];
+      saveState();
+      render();
+      return;
+    }
+
+    const fishOwn = t.closest("[data-fish-owned]");
+    if (fishOwn) { toggleFishingOwned(fishOwn.dataset.fishOwned); return; }
+
+    const gotoFish = t.closest("[data-goto-fishing]");
+    if (gotoFish) {
+      closeModals();
+      state.tab = "fishing";
+      state.fishingFilter = gotoFish.dataset.gotoFishing || "all";
+      state.fishingPhase = "all";
+      state.search = "";
+      $("#search-input").value = "";
+      saveState();
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const fishItem = t.closest("[data-fish-id]");
+    if (fishItem) { openFishingModal(fishItem.dataset.fishId, fishItem.dataset.fromModal || null); return; }
 
     if (t.closest("#btn-checklist")) { state.checklistMode = !state.checklistMode; saveState(); render(); return; }
 
@@ -1423,6 +2190,15 @@
   const searchInput = $("#search-input");
   searchInput.addEventListener("input", () => { state.search = searchInput.value; render(); });
   $("#search-clear").addEventListener("click", () => { searchInput.value = ""; state.search = ""; searchInput.focus(); render(); });
+
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-fish-sim]");
+    if (!sel) return;
+    const key = sel.dataset.fishSim;
+    state.fishSim[key] = (key === "poolSize" || key === "chum") ? Number(sel.value) : sel.value;
+    saveState();
+    render();
+  });
 
   document.addEventListener("keydown", (e) => {
     const openEl = document.querySelector(".modal-backdrop.open");

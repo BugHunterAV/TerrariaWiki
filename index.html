@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wiki Fast Terraria — Guia 1.4.6.2 (Classes, Bosses, DPS &amp; Shimmer)</title>
+  <title>Wiki Fast Terraria — Guia 1.4.6.2 (Classes, Bosses, Pescaria, DPS &amp; Shimmer)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
           </div>
           <div>
             <h1>WIKI FAST TERRARIA <span class="badge-ver">1.4.6.2</span></h1>
-            <p class="brand-sub">18 bosses · Taxas de drop · Simulador DPS · Shimmer &amp; Progressão</p>
+            <p class="brand-sub">18 bosses · Drops · Pescaria · Simulador DPS · Shimmer</p>
           </div>
         </div>
 
@@ -57,6 +57,10 @@
             <span class="tab-ico">🧪</span><span>Poções &amp; Reforjas</span>
           </button>
 
+          <button type="button" role="tab" class="tab-btn tab-fishing" data-tab="fishing" aria-selected="false">
+            <span class="tab-ico">🎣</span><span>Pescaria</span>
+          </button>
+
           <button type="button" role="tab" class="tab-btn tab-events" data-tab="events" aria-selected="false">
             <span class="tab-ico">🗺️</span><span>Eventos &amp; NPCs</span>
           </button>
@@ -78,7 +82,7 @@
 
         <div class="search-wrap">
           <span class="search-icon" aria-hidden="true">⌕</span>
-          <input type="search" id="search-input" placeholder="Buscar item, boss, drop, poção ou Shimmer… (/)" autocomplete="off" aria-label="Busca global">
+          <input type="search" id="search-input" placeholder="Buscar item, boss, drop, pesca, caixa ou Shimmer… (/)" autocomplete="off" aria-label="Busca global">
           <button type="button" class="search-clear" id="search-clear" aria-label="Limpar busca">×</button>
         </div>
 
@@ -120,6 +124,7 @@
   <script src="data.js"></script>
   <script src="data-guides.js"></script>
   <script src="data-boss-drops.js"></script>
+  <script src="data-fishing.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
